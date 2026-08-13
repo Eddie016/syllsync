@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+python-multipart
+pydantic>=2
+icalendar>=7.2
+pymupdf
+pymupdf4llm
+anthropic
+python-dotenv

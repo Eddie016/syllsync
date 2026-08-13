@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SyllSync — syllabus PDFs → Apple Calendar</title>
+<link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+<header>
+  <h1>SyllSync</h1>
+  <p class="subtitle">Turn a stack of syllabus PDFs into an .ics file for Apple Calendar. Nothing you upload is stored — everything happens in memory for this one request.</p>
+</header>
+
+<main>
+  <section id="setup-panel" class="panel">
+    <div class="field">
+      <label for="api-key">Anthropic API key</label>
+      <input type="password" id="api-key" placeholder="sk-ant-..." autocomplete="off" />
+      <p class="hint">Kept only in this page's memory for this session — never sent anywhere but Anthropic's API, never stored on our server, cleared on reload.</p>
+    </div>
+
+    <div class="field-row">
+      <div class="field">
+        <label for="term-start">Term start date</label>
+        <input type="date" id="term-start" />
+      </div>
+      <div class="field">
+        <label for="term-end">Term end date</label>
+        <input type="date" id="term-end" />
+      </div>
+    </div>
+    <p class="hint">Applied to every course you upload below by default (a batch is normally one semester) — you can still override an individual course afterward. Recurring class meetings are hard-capped to this window so a bad extraction can never generate an event outside it.</p>
+
+    <div class="field">
+      <label for="file-input">Syllabus PDFs</label>
+      <input type="file" id="file-input" accept="application/pdf" multiple />
+    </div>
+
+    <button id="process-btn">Process syllabi</button>
+    <p id="setup-error" class="error"></p>
+  </section>
+
+  <section id="loading-panel" class="panel hidden">
+    <p>Reading and parsing your syllabi… this can take a bit longer for multi-page PDFs.</p>
+  </section>
+
+  <section id="results-panel" class="hidden">
+    <div id="global-issues"></div>
+    <div id="courses"></div>
+
+    <section class="panel">
+      <div class="field">
+        <label for="export-mode">Export as</label>
+        <select id="export-mode">
+          <option value="merged">One merged .ics (all courses in one file)</option>
+          <option value="per_course">One .ics per course, zipped (for separate calendars/colors)</option>
+        </select>
+      </div>
+      <button id="export-btn">Download</button>
+      <p id="export-error" class="error"></p>
+    </section>
+  </section>
+</main>
+
+<template id="course-template">
+  <article class="course-card">
+    <h2 class="course-name"></h2>
+    <div class="field-row">
+      <div class="field">
+        <label>Timezone</label>
+        <input class="f-timezone" type="text" />
+      </div>
+      <div class="field">
+        <label>Term start</label>
+        <input class="f-term-start" type="date" />
+      </div>
+      <div class="field">
+        <label>Term end</label>
+        <input class="f-term-end" type="date" />
+      </div>
+    </div>
+
+    <div class="course-issues"></div>
+
+    <h3>Weekly meetings</h3>
+    <div class="recurring-list"></div>
+
+    <h3>Exams &amp; deadlines</h3>
+    <div class="single-list"></div>
+
+    <div class="course-notes"></div>
+  </article>
+</template>
+
+<template id="recurring-row-template">
+  <div class="event-row">
+    <input class="f-title" type="text" placeholder="Title (e.g. Lecture)" />
+    <input class="f-days" type="text" placeholder="Days e.g. MO,WE,FR" />
+    <input class="f-start" type="time" />
+    <input class="f-end" type="time" />
+    <input class="f-location" type="text" placeholder="Location" />
+    <span class="f-exceptions-note"></span>
+  </div>
+</template>
+
+<template id="single-row-template">
+  <div class="event-row">
+    <select class="f-type">
+      <option value="exam">exam</option>
+      <option value="deadline">deadline</option>
+      <option value="other">other</option>
+    </select>
+    <input class="f-title" type="text" placeholder="Title" />
+    <input class="f-date" type="date" />
+    <input class="f-start" type="time" />
+    <input class="f-end" type="time" />
+    <input class="f-location" type="text" placeholder="Location" />
+    <span class="f-confidence"></span>
+  </div>
+</template>
+
+<script src="/app.js"></script>
+</body>
+</html>
