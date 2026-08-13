@@ -1,13 +1,37 @@
-// SyllSync frontend. No build step, no frameworks, no browser storage APIs
-// (the API key lives only in a JS variable for this page's lifetime).
+// SyllSync frontend. No build step, no frameworks.
+//
+// The API key is saved to localStorage on THIS DEVICE only, so you don't
+// have to re-paste it every reload -- it's still never sent anywhere but
+// Anthropic's API, and never touches our server/database at all. Use the
+// "Forget saved key" link to clear it.
 
 const state = {
   apiKey: "",
   syllabi: [], // mirrors the ParsedSyllabus[] JSON from /api/parse
 };
 
+const API_KEY_STORAGE_KEY = "syllsync_api_key";
+
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+// --- API key persistence (localStorage, this device only) ------------------
+(function restoreApiKey() {
+  const saved = localStorage.getItem(API_KEY_STORAGE_KEY);
+  if (saved) $("#api-key").value = saved;
+})();
+
+$("#api-key").addEventListener("input", (e) => {
+  const v = e.target.value.trim();
+  if (v) localStorage.setItem(API_KEY_STORAGE_KEY, v);
+  else localStorage.removeItem(API_KEY_STORAGE_KEY);
+});
+
+$("#forget-key-link").addEventListener("click", (e) => {
+  e.preventDefault();
+  localStorage.removeItem(API_KEY_STORAGE_KEY);
+  $("#api-key").value = "";
+});
 
 // --- time/date <-> HTML input helpers -------------------------------------
 // Pydantic serializes time as "HH:MM:SS"; <input type=time> wants "HH:MM".
