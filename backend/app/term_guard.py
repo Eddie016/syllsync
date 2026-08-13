@@ -81,17 +81,49 @@ def infer_term_end_from_final_exam(syllabus: ParsedSyllabus) -> date | None:
     return max(candidates) if candidates else None
 
 
-def resolve_term_end(syllabus: ParsedSyllabus, user_override: date | None) -> tuple[date | None, str | None]:
-    """Priority order for a course's term_end: (1) an explicit value the
-    user typed in for this batch/course, (2) a value the LLM found directly
-    stated in the document, (3) inferred from a Final Exam event, (4) none
-    -- caller is responsible for surfacing that as something to fix. Returns
-    (resolved_date, note) where `note` is a human-readable explanation to
-    show in the review UI when a default (not an explicit value) was used."""
+def _resolve_with_conflict_check(
+    user_override: date | None, document_value: date | None, field_label: str
+) -> tuple[date | None, str | None]:
+    """Shared logic for term_start/term_end: the user's own value is always
+    authoritative when given (this is their semester, they get final say),
+    but if it DISAGREES with a value the document itself stated, that's
+    surfaced as a warning instead of being silently overwritten -- a wrong
+    date the user typed (fat-fingered, wrong year, guessed) is exactly the
+    kind of thing that should be caught, not swallowed."""
     if user_override is not None:
+        if document_value is not None and document_value != user_override:
+            return user_override, (
+                f"You set {field_label} to {user_override}, but the document itself states "
+                f"{document_value} -- using your value. Double-check this is intentional."
+            )
         return user_override, None
-    if syllabus.course.term_end is not None:
-        return syllabus.course.term_end, None
+    if document_value is not None:
+        return document_value, None
+    return None, None
+
+
+def resolve_term_start(syllabus: ParsedSyllabus, user_override: date | None) -> tuple[date | None, str | None]:
+    """Priority for a course's term_start: (1) the user's value (flagged if
+    it conflicts with what the document states), (2) the document's own
+    stated value, (3) none -- there's no reliable in-document anchor for
+    "first day of class" the way a Final Exam anchors term_end, so this is
+    left to the caller/review UI to require explicitly."""
+    resolved, note = _resolve_with_conflict_check(user_override, syllabus.course.term_start, "term start")
+    if resolved is None:
+        note = "No term start date available -- not stated in the document and none provided. Set one manually."
+    return resolved, note
+
+
+def resolve_term_end(syllabus: ParsedSyllabus, user_override: date | None) -> tuple[date | None, str | None]:
+    """Priority order for a course's term_end: (1) the user's value (flagged
+    if it conflicts with what the document states), (2) a value the LLM
+    found directly stated in the document, (3) inferred from a Final Exam
+    event, (4) none -- caller is responsible for surfacing that as something
+    to fix. Returns (resolved_date, note) where `note` explains a default or
+    a conflict, for display in the review UI."""
+    resolved, note = _resolve_with_conflict_check(user_override, syllabus.course.term_end, "term end")
+    if resolved is not None:
+        return resolved, note
     inferred = infer_term_end_from_final_exam(syllabus)
     if inferred is not None:
         return inferred, f"Term end date defaulted to the Final Exam date ({inferred})."
