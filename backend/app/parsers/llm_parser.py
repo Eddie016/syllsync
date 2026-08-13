@@ -42,9 +42,11 @@ rather than leaving it blank.
 - Weekly recurring events need days_of_week, start_time, end_time. Only set range_start/range_end \
 if the semester/term start and end dates are actually stated in the document -- otherwise leave \
 them null.
-- Turn any "no class on X" / holiday / break mentions into exception_dates on the relevant \
-recurring event(s) (e.g. a multi-day break becomes one exception_date per class day that falls \
-inside it).
+- For holiday/break mentions (e.g. "Nov 27-30: Thanksgiving"), put the RAW date range exactly as \
+stated into that recurring event's `breaks` field (start/end/label) -- do NOT try to figure out \
+yourself which specific weekday-matching dates fall inside the range, that calculation is done in \
+code afterwards, not by you. Only use `exception_dates` directly for the rarer case where the \
+document names one specific no-class date rather than a range (e.g. "no class Oct 3").
 """
 
 

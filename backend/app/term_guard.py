@@ -20,10 +20,48 @@ review UI the authoritative bound:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from enum import Enum
 
-from app.models.schema import ParsedSyllabus, RecurringEvent
+from app.models.schema import ParsedSyllabus, RecurringEvent, Weekday
+
+# Python's date.weekday(): Monday=0 ... Sunday=6.
+_WEEKDAY_INDEX = {
+    Weekday.MO: 0,
+    Weekday.TU: 1,
+    Weekday.WE: 2,
+    Weekday.TH: 3,
+    Weekday.FR: 4,
+    Weekday.SA: 5,
+    Weekday.SU: 6,
+}
+
+
+def expand_breaks_to_exceptions(rec: RecurringEvent) -> list[date]:
+    """Deterministically compute every date that must be excluded from this
+    recurrence: any day within one of `rec.breaks`'s date ranges whose
+    weekday is one of `rec.days_of_week`, plus whatever's directly listed in
+    `rec.exception_dates`. This intentionally never asks an LLM to reason
+    about which specific dates fall on which weekday -- that's exactly the
+    kind of date arithmetic it gets wrong (see BreakRange's docstring)."""
+    target_weekdays = {_WEEKDAY_INDEX[d] for d in rec.days_of_week}
+    dates: set[date] = set(rec.exception_dates)
+
+    for br in rec.breaks:
+        if br.end < br.start:
+            continue
+        current = br.start
+        # Bounded by construction (real syllabus breaks are days/weeks, not
+        # years), but guard against a malformed huge range regardless.
+        max_days = 400
+        count = 0
+        while current <= br.end and count < max_days:
+            if current.weekday() in target_weekdays:
+                dates.add(current)
+            current += timedelta(days=1)
+            count += 1
+
+    return sorted(dates)
 
 
 class IssueLevel(str, Enum):
@@ -102,7 +140,17 @@ def apply_term_guard(syllabus: ParsedSyllabus) -> tuple[ParsedSyllabus, list[Ter
                     ),
                 )
             )
-        new_recurring.append(rec.model_copy(update={"range_start": start, "range_end": end}))
+
+        computed_exceptions = expand_breaks_to_exceptions(rec)
+        new_recurring.append(
+            rec.model_copy(
+                update={
+                    "range_start": start,
+                    "range_end": end,
+                    "exception_dates": computed_exceptions,
+                }
+            )
+        )
 
     for ev in syllabus.single_events:
         if course.term_start and ev.date < course.term_start:

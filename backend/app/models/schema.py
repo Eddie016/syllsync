@@ -66,6 +66,22 @@ class CourseInfo(BaseModel):
     term_end: Optional[date] = None
 
 
+class BreakRange(BaseModel):
+    """A raw break/holiday date range exactly as stated in the syllabus
+    (e.g. "Nov 27-30: Thanksgiving"). Deliberately NOT the list of specific
+    class dates to skip -- figuring out which days-of-week fall inside this
+    range is deterministic date arithmetic, not something to ask an LLM to
+    compute (see project memory samples.md / architecture.md: the model
+    reliably gets weekday-of-date wrong, e.g. calling Nov 27 2025 a Monday
+    when it's a Thursday). `expand_breaks_to_exceptions()` in term_guard.py
+    does that computation in code instead.
+    """
+
+    start: date
+    end: date
+    label: Optional[str] = None
+
+
 class RecurringEvent(BaseModel):
     title: str
     days_of_week: list[Weekday]
@@ -77,8 +93,12 @@ class RecurringEvent(BaseModel):
     # step require the user to fill it in before ICS export.
     range_start: Optional[date] = None
     range_end: Optional[date] = None
-    # Dates to exclude from the recurrence (breaks, holidays, cancelled
-    # classes), expanded into EXDATEs by ics_builder.py.
+    # Raw break/holiday ranges as stated in the document (see BreakRange).
+    breaks: list[BreakRange] = Field(default_factory=list)
+    # Specific individual no-class dates, for the rarer case where the
+    # syllabus lists exact dates rather than a range (e.g. "no class Oct 3").
+    # Both this and `breaks` feed into the final EXDATE list; see
+    # term_guard.expand_breaks_to_exceptions.
     exception_dates: list[date] = Field(default_factory=list)
     confidence: Confidence = Confidence.HIGH
     source_snippet: Optional[str] = None
