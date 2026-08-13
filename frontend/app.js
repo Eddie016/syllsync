@@ -33,6 +33,12 @@ $("#forget-key-link").addEventListener("click", (e) => {
   $("#api-key").value = "";
 });
 
+// --- file selection feedback ------------------------------------------
+$("#file-input").addEventListener("change", (e) => {
+  const n = e.target.files.length;
+  $("#file-count").textContent = n ? `${n} file${n > 1 ? "s" : ""} selected.` : "";
+});
+
 // --- time/date <-> HTML input helpers -------------------------------------
 // Pydantic serializes time as "HH:MM:SS"; <input type=time> wants "HH:MM".
 const timeToInput = (t) => (t ? t.slice(0, 5) : "");
@@ -100,6 +106,31 @@ function issuesForCourse(courseName, issues) {
   return issues.filter((i) => i.course === courseName);
 }
 
+// Re-runs term_guard on the CURRENT edited state (no PDF/LLM work involved,
+// just recomputing clamps/conflicts/exception dates) and re-renders, so
+// fixing a date's conflict/warning makes it disappear immediately instead
+// of only being correct once you get to export. Reuses the exact same
+// Python logic /api/export uses, so there's no risk of the live check and
+// the actual export disagreeing.
+let revalidateInFlight = false;
+async function revalidate() {
+  if (revalidateInFlight) return;
+  revalidateInFlight = true;
+  try {
+    const res = await fetch("/api/validate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ syllabi: state.syllabi }),
+    });
+    if (!res.ok) return; // silently skip -- this is a live-feedback nicety, not critical path
+    const body = await res.json();
+    state.syllabi = body.syllabi;
+    renderResults(body.issues);
+  } finally {
+    revalidateInFlight = false;
+  }
+}
+
 function renderCourseCard(syllabus, idx, allIssues) {
   const tpl = $("#course-template");
   const node = tpl.content.cloneNode(true);
@@ -115,10 +146,12 @@ function renderCourseCard(syllabus, idx, allIssues) {
   const ts = card.querySelector(".f-term-start");
   ts.value = dateToInput(syllabus.course.term_start);
   ts.addEventListener("input", () => (state.syllabi[idx].course.term_start = inputToDate(ts.value)));
+  ts.addEventListener("change", revalidate); // value committed -> re-check conflicts/clamps live
 
   const te = card.querySelector(".f-term-end");
   te.value = dateToInput(syllabus.course.term_end);
   te.addEventListener("input", () => (state.syllabi[idx].course.term_end = inputToDate(te.value)));
+  te.addEventListener("change", revalidate);
 
   const issuesEl = card.querySelector(".course-issues");
   issuesForCourse(syllabus.course.name, allIssues).forEach((issue) => {

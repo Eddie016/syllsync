@@ -35,6 +35,7 @@
     <div class="field">
       <label for="file-input">Syllabus PDFs</label>
       <input type="file" id="file-input" accept="application/pdf" multiple />
+      <p class="hint">To pick more than one: in the file dialog, ⌘-click each PDF (or click the first and shift-click the last to select a range), then Open. <span id="file-count"></span></p>
     </div>
 
     <button id="process-btn">Process syllabi</button>
@@ -53,8 +54,8 @@
       <div class="field">
         <label for="export-mode">Export as</label>
         <select id="export-mode">
+          <option value="per_course" selected>One .ics per course, zipped (for separate calendars/colors)</option>
           <option value="merged">One merged .ics (all courses in one file)</option>
-          <option value="per_course">One .ics per course, zipped (for separate calendars/colors)</option>
         </select>
       </div>
       <button id="export-btn">Download</button>

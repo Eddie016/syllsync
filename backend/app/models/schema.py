@@ -64,6 +64,15 @@ class CourseInfo(BaseModel):
     # an event far outside the actual semester.
     term_start: Optional[date] = None
     term_end: Optional[date] = None
+    # Immutable snapshot of whatever the LLM found stated in the document
+    # itself, taken once right after parsing, before term_start/term_end
+    # above get overwritten by defaults/user input. term_guard.py compares
+    # the CURRENT term_start/term_end against these on every validate/export
+    # call (not just once at parse time) so a "your date conflicts with the
+    # document" warning correctly disappears once the user actually
+    # resolves it, instead of being frozen text from the moment of upload.
+    document_term_start: Optional[date] = None
+    document_term_end: Optional[date] = None
 
 
 class BreakRange(BaseModel):

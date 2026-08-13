@@ -68,37 +68,56 @@ async def api_parse(
         except Exception as e:  # noqa: BLE001 -- surfaced to the user per-file
             raise HTTPException(422, f"Failed to parse {f.filename}: {e}") from e
 
-        # term_start: the user's batch-wide value is authoritative when
-        # given (assumed deliberate/precise), but if it conflicts with a
-        # start date the document itself states, that's flagged rather than
-        # silently overwritten. Both fields are optional up front -- if the
-        # user doesn't type one in, term_start falls back to the document's
-        # own value, then to today's date (see resolve_term_start).
-        user_term_start = date.fromisoformat(term_start) if term_start else None
-        resolved_start, start_note = resolve_term_start(parsed, user_term_start)
-        parsed.course.term_start = resolved_start
-        if start_note:
-            parsed.notes.append(start_note)
+        # Snapshot what the LLM found stated in the document itself, BEFORE
+        # term_start/term_end get overwritten below -- term_guard re-checks
+        # the (possibly later user-edited) term_start/term_end against this
+        # immutable snapshot on every /api/validate and /api/export call, so
+        # a "your date conflicts with the document" warning is always live,
+        # not frozen text from this exact moment.
+        parsed.course.document_term_start = parsed.course.term_start
+        parsed.course.document_term_end = parsed.course.term_end
 
-        # term_end: priority is (1) what the user typed in for this batch
-        # (flagged if it conflicts with the document), (2) whatever the
-        # document itself stated, (3) inferred from this course's own Final
-        # Exam date -- nothing meaningful should happen after it, so it's a
-        # far better default than leaving the window open-ended. Only if
-        # none of those exist do we leave it unset and say so in the notes.
+        # term_start: the user's batch-wide value is authoritative when
+        # given, else the document's own value, else today (see
+        # resolve_term_start). Conflict warnings are handled live by
+        # term_guard via document_term_start above, not appended here.
+        user_term_start = date.fromisoformat(term_start) if term_start else None
+        resolved_start, _ = resolve_term_start(parsed, user_term_start)
+        parsed.course.term_start = resolved_start
+
+        # term_end: user's value, else the document's own, else inferred
+        # from this course's Final Exam date -- nothing meaningful should
+        # happen after it, so it's a far better default than an open-ended
+        # window. Only the "we had to default this" note is kept (conflict
+        # warnings are handled live by term_guard, same as term_start).
         user_term_end = date.fromisoformat(term_end) if term_end else None
         resolved_end, end_note = resolve_term_end(parsed, user_term_end)
         parsed.course.term_end = resolved_end
-        if end_note:
+        if end_note and "defaulted" in end_note:
             parsed.notes.append(end_note)
 
         syllabi.append(parsed)
 
     clamped, issues = apply_term_guard_all(syllabi)
-    return ParseResponse(
-        syllabi=clamped,
-        issues=[{"level": i.level.value, "course": i.course_name, "message": i.message} for i in issues],
-    )
+    return ParseResponse(syllabi=clamped, issues=_issues_as_dicts(issues))
+
+
+def _issues_as_dicts(issues) -> list[dict]:
+    return [{"level": i.level.value, "course": i.course_name, "message": i.message} for i in issues]
+
+
+class ValidateRequest(BaseModel):
+    syllabi: list[ParsedSyllabus]
+
+
+@app.post("/api/validate", response_model=ParseResponse)
+async def api_validate(req: ValidateRequest):
+    """Re-runs term_guard on whatever the review screen currently has (no
+    PDF/LLM work) so the frontend can show live-updated conflict/clamp
+    warnings as the user edits dates, instead of only being correct once
+    they reach export. Pure recomputation -- nothing is persisted."""
+    clamped, issues = apply_term_guard_all(req.syllabi)
+    return ParseResponse(syllabi=clamped, issues=_issues_as_dicts(issues))
 
 
 class ExportRequest(BaseModel):

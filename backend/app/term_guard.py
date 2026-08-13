@@ -166,11 +166,42 @@ def _clamp_range(
     return start, end
 
 
+def _document_conflict_issues(course, name: str) -> list[TermIssue]:
+    """Live re-check of the current term_start/term_end against the immutable
+    document_term_start/document_term_end snapshot taken at parse time (see
+    CourseInfo docstring). Unlike the one-shot note that used to be baked
+    into `notes` at parse time, this runs on every apply_term_guard call
+    (i.e. every /api/validate and /api/export), so editing the date away
+    from conflict in the review UI makes the warning disappear immediately,
+    and editing it back into conflict makes it reappear -- both directions
+    stay live instead of only ever shrinking."""
+    found: list[TermIssue] = []
+    pairs = (
+        (course.term_start, course.document_term_start, "term start"),
+        (course.term_end, course.document_term_end, "term end"),
+    )
+    for current, document_value, field_label in pairs:
+        if current is not None and document_value is not None and current != document_value:
+            found.append(
+                TermIssue(
+                    level=IssueLevel.WARNING,
+                    course_name=name,
+                    message=(
+                        f"You set {field_label} to {current}, but the document itself states "
+                        f"{document_value} -- using your value. Double-check this is intentional."
+                    ),
+                )
+            )
+    return found
+
+
 def apply_term_guard(syllabus: ParsedSyllabus) -> tuple[ParsedSyllabus, list[TermIssue]]:
     """Returns a (possibly-clamped) copy of the syllabus plus any issues found."""
     issues: list[TermIssue] = []
     course = syllabus.course
     name = course.name
+
+    issues.extend(_document_conflict_issues(course, name))
 
     new_recurring: list[RecurringEvent] = []
     for rec in syllabus.recurring_events:
