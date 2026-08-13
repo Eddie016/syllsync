@@ -7,6 +7,7 @@
 
 const state = {
   apiKey: "",
+  files: [], // staged File objects, built up across possibly several picks -- see file-input handling below
   syllabi: [], // mirrors the ParsedSyllabus[] JSON from /api/parse
 };
 
@@ -33,10 +34,67 @@ $("#forget-key-link").addEventListener("click", (e) => {
   $("#api-key").value = "";
 });
 
-// --- file selection feedback ------------------------------------------
+// --- file staging (add across multiple picks, remove individually) --------
+// A plain <input type=file> replaces its whole FileList on every pick, which
+// is why selecting once then selecting again used to wipe out the first
+// batch. Instead we ADD whatever's newly picked into state.files, reset the
+// input so the same file can be re-picked later if removed, and render the
+// running list with a per-file remove button -- state.files (not the input
+// element) is what actually gets uploaded.
+function fileKey(f) {
+  return `${f.name}::${f.size}::${f.lastModified}`;
+}
+
+function addFiles(fileList) {
+  const existing = new Set(state.files.map(fileKey));
+  for (const f of fileList) {
+    const key = fileKey(f);
+    if (existing.has(key)) continue; // skip exact duplicate (same name/size/mtime)
+    existing.add(key);
+    state.files.push(f);
+  }
+  renderFileList();
+}
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function renderFileList() {
+  const listEl = $("#file-list");
+  listEl.innerHTML = "";
+  state.files.forEach((f, i) => {
+    const li = document.createElement("li");
+
+    const name = document.createElement("span");
+    name.className = "file-name";
+    name.textContent = f.name;
+    name.title = f.name;
+
+    const size = document.createElement("span");
+    size.className = "file-size";
+    size.textContent = formatBytes(f.size);
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "file-remove";
+    remove.textContent = "✕";
+    remove.title = "Remove this file";
+    remove.addEventListener("click", () => {
+      state.files.splice(i, 1);
+      renderFileList();
+    });
+
+    li.append(name, size, remove);
+    listEl.appendChild(li);
+  });
+}
+
 $("#file-input").addEventListener("change", (e) => {
-  const n = e.target.files.length;
-  $("#file-count").textContent = n ? `${n} file${n > 1 ? "s" : ""} selected.` : "";
+  addFiles(e.target.files);
+  e.target.value = ""; // clear so picking the same file again still fires 'change'
 });
 
 // --- time/date <-> HTML input helpers -------------------------------------
@@ -51,7 +109,7 @@ $("#process-btn").addEventListener("click", async () => {
   const apiKey = $("#api-key").value.trim();
   const termStart = $("#term-start").value;
   const termEnd = $("#term-end").value;
-  const files = $("#file-input").files;
+  const files = state.files;
   const errorEl = $("#setup-error");
   errorEl.textContent = "";
 
@@ -60,7 +118,7 @@ $("#process-btn").addEventListener("click", async () => {
   // the document's own stated date or today, and term_end defaults to the
   // document's own stated date or the course's Final Exam date. Both show
   // up editable per-course in the review screen either way.
-  if (!files.length) return (errorEl.textContent = "Choose at least one syllabus PDF.");
+  if (!files.length) return (errorEl.textContent = "Add at least one syllabus PDF.");
 
   state.apiKey = apiKey;
 
