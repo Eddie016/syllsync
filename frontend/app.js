@@ -138,6 +138,7 @@ $("#process-btn").addEventListener("click", async () => {
 
     state.syllabi = body.syllabi;
     renderResults(body.issues);
+    populateBatchFields(); // seed the "apply to all" bar from the first course, once
     $("#loading-panel").classList.add("hidden");
     $("#results-panel").classList.remove("hidden");
   } catch (err) {
@@ -163,6 +164,37 @@ function renderResults(globalIssues) {
 function issuesForCourse(courseName, issues) {
   return issues.filter((i) => i.course === courseName);
 }
+
+// --- "apply to all courses" batch bar --------------------------------
+// One semester's courses almost always share the same timezone and term
+// dates -- this lets the user set them once instead of repeating the same
+// edit on every course card. Seeded once from the first course right after
+// parsing (not re-seeded on every re-render) so it doesn't clobber whatever
+// the user is mid-typing into it.
+function populateBatchFields() {
+  const first = state.syllabi[0];
+  if (!first) return;
+  $("#batch-timezone").value = first.course.timezone || "";
+  $("#batch-term-start").value = dateToInput(first.course.term_start);
+  $("#batch-term-end").value = dateToInput(first.course.term_end);
+}
+
+$("#batch-apply-btn").addEventListener("click", async () => {
+  const tz = $("#batch-timezone").value.trim();
+  const ts = $("#batch-term-start").value;
+  const te = $("#batch-term-end").value;
+
+  // Blank field = "leave this one alone on every course" rather than
+  // "clear it everywhere", so the bar can be used for just timezone, just
+  // dates, or all three without accidentally wiping the others.
+  state.syllabi.forEach((s) => {
+    if (tz) s.course.timezone = tz;
+    if (ts) s.course.term_start = inputToDate(ts);
+    if (te) s.course.term_end = inputToDate(te);
+  });
+
+  await revalidate(); // re-renders every course card with the new values + re-checks conflicts/clamps
+});
 
 // Re-runs term_guard on the CURRENT edited state (no PDF/LLM work involved,
 // just recomputing clamps/conflicts/exception dates) and re-renders, so

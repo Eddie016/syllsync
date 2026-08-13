@@ -49,6 +49,27 @@
 
   <section id="results-panel" class="hidden">
     <div id="global-issues"></div>
+
+    <section class="panel">
+      <h2>Apply to all courses</h2>
+      <p class="hint">Same semester, same timezone? Set these once here instead of editing every course card below — leave a field blank to leave that field alone on every course.</p>
+      <div class="field-row">
+        <div class="field">
+          <label for="batch-timezone">Timezone</label>
+          <input type="text" id="batch-timezone" />
+        </div>
+        <div class="field">
+          <label for="batch-term-start">Term start</label>
+          <input type="date" id="batch-term-start" />
+        </div>
+        <div class="field">
+          <label for="batch-term-end">Term end</label>
+          <input type="date" id="batch-term-end" />
+        </div>
+      </div>
+      <button id="batch-apply-btn" type="button">Apply to all courses</button>
+    </section>
+
     <div id="courses"></div>
 
     <section class="panel">
