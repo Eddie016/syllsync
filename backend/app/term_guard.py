@@ -1,0 +1,146 @@
+"""
+Hard safety net around CourseInfo.term_start/term_end.
+
+Motivation: syllabus PDFs frequently don't state the semester's actual
+start/end dates at all (see project memory samples.md), and even when the
+LLM does infer one, a bad extraction (wrong year, hallucinated date) could
+otherwise silently produce a recurring event or one-off event far outside
+the real semester. This module makes the user-confirmed term window in the
+review UI the authoritative bound:
+
+- Recurring events get their range CLAMPED to the term window (intersected
+  with whatever range the syllabus itself specified, if any). A recurring
+  event with no determinable range at all (neither its own range nor a
+  course-level term window) is reported as blocking, not silently dropped.
+- Single events (exams/deadlines) falling outside the term window are
+  flagged as warnings rather than silently dropped -- being outside the
+  window is a strong signal of a parsing error and should be shown to the
+  user, not hidden.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from enum import Enum
+
+from app.models.schema import ParsedSyllabus, RecurringEvent
+
+
+class IssueLevel(str, Enum):
+    BLOCKING = "blocking"  # ICS export should not proceed until resolved
+    WARNING = "warning"  # exported, but the user should look at it
+
+
+@dataclass
+class TermIssue:
+    level: IssueLevel
+    course_name: str
+    message: str
+
+
+def _clamp_range(
+    rec: RecurringEvent, term_start: date | None, term_end: date | None
+) -> tuple[date | None, date | None]:
+    start = rec.range_start
+    end = rec.range_end
+    if term_start is not None:
+        start = term_start if start is None else max(start, term_start)
+    if term_end is not None:
+        end = term_end if end is None else min(end, term_end)
+    return start, end
+
+
+def apply_term_guard(syllabus: ParsedSyllabus) -> tuple[ParsedSyllabus, list[TermIssue]]:
+    """Returns a (possibly-clamped) copy of the syllabus plus any issues found."""
+    issues: list[TermIssue] = []
+    course = syllabus.course
+    name = course.name
+
+    new_recurring: list[RecurringEvent] = []
+    for rec in syllabus.recurring_events:
+        start, end = _clamp_range(rec, course.term_start, course.term_end)
+        if start is None or end is None:
+            issues.append(
+                TermIssue(
+                    level=IssueLevel.BLOCKING,
+                    course_name=name,
+                    message=(
+                        f'"{rec.title}" has no way to determine when its weekly recurrence '
+                        f"should start/end -- the syllabus didn't state a range and no term "
+                        f"start/end date has been set for this course. Set the course's term "
+                        f"start/end date before exporting."
+                    ),
+                )
+            )
+            new_recurring.append(rec)
+            continue
+
+        if start > end:
+            issues.append(
+                TermIssue(
+                    level=IssueLevel.BLOCKING,
+                    course_name=name,
+                    message=(
+                        f'"{rec.title}": after clamping to the term window '
+                        f"({course.term_start} to {course.term_end}), the recurrence range is "
+                        f"empty (starts after it ends). Check the term dates and the syllabus's "
+                        f"own stated range."
+                    ),
+                )
+            )
+            new_recurring.append(rec)
+            continue
+
+        if (rec.range_start, rec.range_end) != (start, end):
+            issues.append(
+                TermIssue(
+                    level=IssueLevel.WARNING,
+                    course_name=name,
+                    message=(
+                        f'"{rec.title}" recurrence range clamped to your term window: '
+                        f"{start} to {end} (was {rec.range_start} to {rec.range_end})."
+                    ),
+                )
+            )
+        new_recurring.append(rec.model_copy(update={"range_start": start, "range_end": end}))
+
+    for ev in syllabus.single_events:
+        if course.term_start and ev.date < course.term_start:
+            issues.append(
+                TermIssue(
+                    level=IssueLevel.WARNING,
+                    course_name=name,
+                    message=(
+                        f'"{ev.title}" on {ev.date} is BEFORE your declared term start '
+                        f"({course.term_start}) -- double-check this date, it often means the "
+                        f"year or month was misread."
+                    ),
+                )
+            )
+        if course.term_end and ev.date > course.term_end:
+            issues.append(
+                TermIssue(
+                    level=IssueLevel.WARNING,
+                    course_name=name,
+                    message=(
+                        f'"{ev.title}" on {ev.date} is AFTER your declared term end '
+                        f"({course.term_end}) -- double-check this date, it often means the "
+                        f"year or month was misread."
+                    ),
+                )
+            )
+
+    clamped = syllabus.model_copy(update={"recurring_events": new_recurring})
+    return clamped, issues
+
+
+def apply_term_guard_all(
+    syllabi: list[ParsedSyllabus],
+) -> tuple[list[ParsedSyllabus], list[TermIssue]]:
+    clamped_list: list[ParsedSyllabus] = []
+    all_issues: list[TermIssue] = []
+    for syllabus in syllabi:
+        clamped, issues = apply_term_guard(syllabus)
+        clamped_list.append(clamped)
+        all_issues.extend(issues)
+    return clamped_list, all_issues
