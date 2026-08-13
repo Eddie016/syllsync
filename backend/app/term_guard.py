@@ -102,16 +102,24 @@ def _resolve_with_conflict_check(
     return None, None
 
 
-def resolve_term_start(syllabus: ParsedSyllabus, user_override: date | None) -> tuple[date | None, str | None]:
+def resolve_term_start(
+    syllabus: ParsedSyllabus, user_override: date | None, today: date | None = None
+) -> tuple[date | None, str | None]:
     """Priority for a course's term_start: (1) the user's value (flagged if
-    it conflicts with what the document states), (2) the document's own
-    stated value, (3) none -- there's no reliable in-document anchor for
-    "first day of class" the way a Final Exam anchors term_end, so this is
-    left to the caller/review UI to require explicitly."""
+    it conflicts with what the document states -- when someone bothers to
+    type a date in, it's assumed to be a deliberate, precise choice), (2)
+    the document's own stated value, (3) today's date. There's no reliable
+    in-document anchor for "first day of class" the way a Final Exam anchors
+    term_end, so rather than blocking on a required field, defaulting to
+    "today" is the practical choice: it naturally excludes recurring
+    meetings that already happened without the user having to think about
+    it, and it's shown editable in the review screen either way. `today` is
+    injectable for testing; defaults to the real current date."""
     resolved, note = _resolve_with_conflict_check(user_override, syllabus.course.term_start, "term start")
-    if resolved is None:
-        note = "No term start date available -- not stated in the document and none provided. Set one manually."
-    return resolved, note
+    if resolved is not None:
+        return resolved, note
+    today = today or date.today()
+    return today, f"Term start date defaulted to today ({today}) since none was found in the document or provided."
 
 
 def resolve_term_end(syllabus: ParsedSyllabus, user_override: date | None) -> tuple[date | None, str | None]:

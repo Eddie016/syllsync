@@ -50,10 +50,10 @@ $("#process-btn").addEventListener("click", async () => {
   errorEl.textContent = "";
 
   if (!apiKey) return (errorEl.textContent = "Enter your Anthropic API key.");
-  if (!termStart) return (errorEl.textContent = "Set the term start date.");
-  // Term end is optional here -- if left blank, each course defaults to its
-  // own Final Exam date (or gets flagged in the review screen if it has
-  // neither a Final Exam nor a value here).
+  // Both dates are optional here -- if left blank, term_start defaults to
+  // the document's own stated date or today, and term_end defaults to the
+  // document's own stated date or the course's Final Exam date. Both show
+  // up editable per-course in the review screen either way.
   if (!files.length) return (errorEl.textContent = "Choose at least one syllabus PDF.");
 
   state.apiKey = apiKey;

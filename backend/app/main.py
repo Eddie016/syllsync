@@ -69,9 +69,11 @@ async def api_parse(
             raise HTTPException(422, f"Failed to parse {f.filename}: {e}") from e
 
         # term_start: the user's batch-wide value is authoritative when
-        # given, but if it conflicts with a start date the document itself
-        # states, that's flagged rather than silently overwritten -- a
-        # mistyped or guessed date should be caught, not swallowed.
+        # given (assumed deliberate/precise), but if it conflicts with a
+        # start date the document itself states, that's flagged rather than
+        # silently overwritten. Both fields are optional up front -- if the
+        # user doesn't type one in, term_start falls back to the document's
+        # own value, then to today's date (see resolve_term_start).
         user_term_start = date.fromisoformat(term_start) if term_start else None
         resolved_start, start_note = resolve_term_start(parsed, user_term_start)
         parsed.course.term_start = resolved_start
