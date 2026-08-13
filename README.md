@@ -20,12 +20,16 @@ This app calls the Anthropic API using **your own key**, entered directly in the
 
 ```bash
 cd backend
+python3 -m venv venv
+source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env   # then put your ANTHROPIC_API_KEY in .env if you want the test scripts to use it
+cp .env.example .env            # then put your ANTHROPIC_API_KEY in .env if you want the test scripts to use it
 uvicorn app.main:app --reload --port 8000
 ```
 
-Then open http://localhost:8000 in a browser. The API key field in the page is what the app itself uses — `.env` is only read by the `test_*.py` scripts.
+Then open **http://localhost:8000/** (the root path, not `/api/...`) in a browser. The API key field in the page is what the app itself uses — `.env` is only read by the `test_*.py` scripts.
+
+> Visiting an API path like `/api/parse` directly in the browser will show `{"detail":"Not Found"}` — that's expected, not a bug. Those endpoints only accept POST requests with a file upload, which only the page's own JavaScript sends; a plain browser visit is a GET request that doesn't match either route.
 
 ## Project layout
 
