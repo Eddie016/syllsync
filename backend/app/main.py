@@ -27,7 +27,7 @@ from app.ics_builder import build_ics, build_zip
 from app.models.schema import ParsedSyllabus
 from app.parsers.llm_parser import parse_syllabus
 from app.parsers.pdf_extract import extract
-from app.term_guard import apply_term_guard_all
+from app.term_guard import apply_term_guard_all, resolve_term_end
 
 app = FastAPI(title="SyllSync")
 
@@ -68,16 +68,25 @@ async def api_parse(
         except Exception as e:  # noqa: BLE001 -- surfaced to the user per-file
             raise HTTPException(422, f"Failed to parse {f.filename}: {e}") from e
 
-        # The user sets one term window up front for the whole batch (a
-        # batch is normally one semester) -- it's authoritative and applied
-        # to every course by default, overriding whatever the LLM may have
-        # guessed, rather than making them retype it per course. The review
-        # UI still lets them override a specific course afterward if a
-        # batch genuinely mixes terms.
+        # term_start: no reliable in-document anchor exists for "first day
+        # of class" the way a Final Exam anchors term_end, so the user's
+        # batch-wide value (normally one semester) is simply authoritative
+        # when given, same as before.
         if term_start:
             parsed.course.term_start = date.fromisoformat(term_start)
-        if term_end:
-            parsed.course.term_end = date.fromisoformat(term_end)
+
+        # term_end: priority is (1) what the user typed in for this batch,
+        # (2) whatever the document itself stated, (3) inferred from this
+        # course's own Final Exam date -- nothing meaningful should happen
+        # after it, so it's a far better default than leaving the window
+        # open-ended or forcing the user to type a date that's usually
+        # sitting right there in the syllabus already. Only if none of
+        # those exist do we leave it unset and say so in the notes.
+        user_term_end = date.fromisoformat(term_end) if term_end else None
+        resolved_end, note = resolve_term_end(parsed, user_term_end)
+        parsed.course.term_end = resolved_end
+        if note:
+            parsed.notes.append(note)
 
         syllabi.append(parsed)
 

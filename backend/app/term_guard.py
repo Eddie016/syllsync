@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from enum import Enum
 
-from app.models.schema import ParsedSyllabus, RecurringEvent, Weekday
+from app.models.schema import EventType, ParsedSyllabus, RecurringEvent, Weekday
 
 # Python's date.weekday(): Monday=0 ... Sunday=6.
 _WEEKDAY_INDEX = {
@@ -62,6 +62,44 @@ def expand_breaks_to_exceptions(rec: RecurringEvent) -> list[date]:
             count += 1
 
     return sorted(dates)
+
+
+def infer_term_end_from_final_exam(syllabus: ParsedSyllabus) -> date | None:
+    """The single most reliable natural anchor for "when does this course's
+    calendar stop mattering" is its final exam -- it's almost always stated
+    explicitly and with high confidence, and by definition nothing
+    calendar-relevant should occur after it. Used as the term_end DEFAULT
+    (see resolve_term_end's priority order) when neither the user nor the
+    document supplies one directly. If a course lists more than one
+    "final"-labeled exam event (rare), the latest date wins so the window
+    isn't clamped before all of them."""
+    candidates = [
+        ev.date
+        for ev in syllabus.single_events
+        if ev.type == EventType.EXAM and "final" in ev.title.lower()
+    ]
+    return max(candidates) if candidates else None
+
+
+def resolve_term_end(syllabus: ParsedSyllabus, user_override: date | None) -> tuple[date | None, str | None]:
+    """Priority order for a course's term_end: (1) an explicit value the
+    user typed in for this batch/course, (2) a value the LLM found directly
+    stated in the document, (3) inferred from a Final Exam event, (4) none
+    -- caller is responsible for surfacing that as something to fix. Returns
+    (resolved_date, note) where `note` is a human-readable explanation to
+    show in the review UI when a default (not an explicit value) was used."""
+    if user_override is not None:
+        return user_override, None
+    if syllabus.course.term_end is not None:
+        return syllabus.course.term_end, None
+    inferred = infer_term_end_from_final_exam(syllabus)
+    if inferred is not None:
+        return inferred, f"Term end date defaulted to the Final Exam date ({inferred})."
+    return None, (
+        "No term end date available -- no Final Exam was found in this document and none was "
+        "provided. Set one manually if this course has recurring meetings or you want dates "
+        "outside the semester flagged."
+    )
 
 
 class IssueLevel(str, Enum):
